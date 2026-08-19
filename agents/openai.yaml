@@ -1,0 +1,4 @@
+interface:
+  display_name: "Media Claw"
+  short_description: "抓取视频、图文、元数据并完成本地转录与验证"
+  default_prompt: "Use $media-claw to collect this authorized media post locally, extract its text or speech when requested, and verify the deliverables."

@@ -1,0 +1,65 @@
+---
+name: media-claw
+description: Collect authorized public media posts to local storage for research and analysis, including videos, image posts, metadata, subtitles, and speech transcripts from Bilibili, YouTube, Xiaohongshu, and other yt-dlp-compatible platforms. Use for media acquisition,素材搜集, offline archiving, or preparing media for content analysis; do not use to bypass paywalls, DRM, private access, or platform restrictions.
+---
+
+# Media Claw
+
+Acquire public or user-authorized media with the local scripts in this skill. Keep original files, metadata, and derived transcripts together in a task-specific project directory. Never rely on third-party parsing sites or undocumented private download APIs.
+
+## Route the task
+
+1. Identify whether the request is video, image/text post, or both.
+2. Run `scripts/media_claw.py inspect <url>` before a new platform, collection, login-dependent URL, or potentially large download.
+3. Use `capture` for normal end-to-end acquisition. Use `download` when transcription is not needed and `transcribe_media.py` for local files already present.
+4. Verify outputs before reporting completion.
+
+Read only the reference relevant to the task:
+
+- Read [references/platforms.md](references/platforms.md) for Bilibili, YouTube, Xiaohongshu, playlist, image-post, and authentication decisions.
+- Read [references/transcription.md](references/transcription.md) when speech-to-text is requested.
+- Read [references/output-and-verification.md](references/output-and-verification.md) when choosing output structure or validating deliverables.
+
+## Commands
+
+Install runtime dependencies once with `python -m pip install -r requirements.txt`. FFmpeg and ffprobe must also be available on `PATH`.
+
+Inspect without downloading:
+
+```powershell
+python scripts/media_claw.py inspect <url>
+```
+
+Download a single video with best video/audio merged to MP4:
+
+```powershell
+python scripts/media_claw.py download <url> --output-dir <project>/outputs --single
+```
+
+Capture a video and transcribe it locally:
+
+```powershell
+python scripts/media_claw.py capture <url> --output-dir <project>/outputs `
+  --transcript-dir <project>/transcripts --single --transcribe
+```
+
+Capture a Xiaohongshu image/text post:
+
+```powershell
+python scripts/media_claw.py download <url> --output-dir <project>/outputs `
+  --kind images --metadata --description
+```
+
+## Essential constraints
+
+- Download only public content or content the user owns or is authorized to save.
+- Do not bypass DRM, paywalls, membership entitlements, geographic restrictions, deleted/private posts, or anti-bot controls.
+- Try public access first. Use the user's authorized browser session only when needed and approved; never request or print credentials.
+- Store exported cookies only under an ignored secrets/config location and never commit them.
+- Treat direct media URLs as temporary implementation details, not deliverables.
+- Default to a single selected item. Download playlists, channels, multi-P collections, or author feeds only when explicitly requested.
+- Keep generated files outside the skill directory. Prefer `workspace/projects/<project>/outputs` and `transcripts` when operating in a workspace repository.
+
+## Completion evidence
+
+Report local paths and the selected scope. For video/audio, report ffprobe codec, dimensions, duration, and audio presence. For image posts, report image count plus metadata/description files. For transcription, report formats, text length, detected language, and final subtitle timestamp. Disclose authentication, unavailable formats, skipped verification, and machine-transcription limitations.
