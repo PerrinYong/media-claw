@@ -13,13 +13,25 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 if __package__:
+    from .media_search import run_search
     from .xiaohongshu import XiaohongshuError, download_image_post, is_xiaohongshu_host
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from media_search import run_search
     from xiaohongshu import XiaohongshuError, download_image_post, is_xiaohongshu_host
 
 MEDIA_EXTENSIONS = {".mp4", ".mkv", ".webm", ".mov", ".m4a", ".mp3", ".opus", ".ogg", ".wav", ".flac"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
+
+
+def metric_threshold(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be an integer") from error
+    if not 0 <= parsed <= 1_000_000_000:
+        raise argparse.ArgumentTypeError("must be between 0 and 1000000000")
+    return parsed
 
 
 def validate_url(url: str) -> None:
@@ -264,6 +276,28 @@ def build_parser() -> argparse.ArgumentParser:
     inspect_parser = sub.add_parser("inspect", help="Inspect metadata without downloading")
     inspect_parser.add_argument("url")
     add_auth(inspect_parser)
+    search_parser = sub.add_parser("search", help="Discover and filter media by keyword")
+    search_parser.add_argument("keywords", nargs="+")
+    search_parser.add_argument("--platform", choices=("xiaohongshu",), default="xiaohongshu")
+    search_parser.add_argument("--output-dir", type=Path, required=True)
+    search_parser.add_argument("--content-type", choices=("all", "images", "video"), default="all")
+    search_parser.add_argument("--min-views", type=metric_threshold, default=0, metavar="N")
+    search_parser.add_argument("--min-likes", type=metric_threshold, default=0, metavar="N")
+    search_parser.add_argument("--missing-metric-policy", choices=("reject", "ignore"), default="reject")
+    search_parser.add_argument("--max-results", type=int, choices=range(1, 501), default=50, metavar="1..500")
+    search_parser.add_argument("--scrolls", type=int, choices=range(0, 101), default=8, metavar="0..100")
+    search_parser.add_argument(
+        "--browser-profile",
+        type=Path,
+        default=Path.home() / ".media-claw" / "browser" / "xiaohongshu",
+    )
+    search_parser.add_argument("--browser-channel", choices=("msedge", "chrome", "chromium"))
+    search_parser.add_argument(
+        "--cdp-url",
+        help="Connect to an already running, authorized Chrome/Edge debugging endpoint",
+    )
+    search_parser.add_argument("--headless", action="store_true")
+    search_parser.add_argument("--login-timeout", type=int, choices=range(0, 601), default=120, metavar="0..600")
     download_parser = sub.add_parser("download", help="Download video or image-post content")
     add_download_options(download_parser)
     capture_parser = sub.add_parser("capture", help="Download and optionally transcribe content")
@@ -280,6 +314,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = build_parser().parse_args()
+    if args.command == "search":
+        return run_search(args)
     validate_url(args.url)
     if args.command == "inspect":
         return inspect(args.url, args)

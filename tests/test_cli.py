@@ -40,6 +40,27 @@ class MediaClawTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             parser.parse_args([])
 
+    def test_search_parser_accepts_keyword_thresholds(self):
+        parser = MODULE.build_parser()
+        args = parser.parse_args([
+            "search", "七夕礼物", "抽象礼物",
+            "--output-dir", "out",
+            "--content-type", "images",
+            "--min-views", "300",
+            "--min-likes", "20",
+        ])
+        self.assertEqual(args.keywords, ["七夕礼物", "抽象礼物"])
+        self.assertEqual(args.content_type, "images")
+        self.assertEqual(args.min_views, 300)
+        self.assertEqual(args.min_likes, 20)
+
+    def test_search_parser_rejects_out_of_range_threshold_without_large_choices(self):
+        parser = MODULE.build_parser()
+        with self.assertRaises(SystemExit):
+            parser.parse_args([
+                "search", "礼物", "--output-dir", "out", "--min-views", "-1",
+            ])
+
     def test_xiaohongshu_images_command_ignores_missing_video_formats(self):
         parser = MODULE.build_parser()
         args = parser.parse_args([

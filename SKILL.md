@@ -19,6 +19,8 @@ Read only the reference relevant to the task:
 - Read [references/platforms.md](references/platforms.md) for Bilibili, YouTube, Xiaohongshu, playlist, image-post, and authentication decisions.
 - Read [references/transcription.md](references/transcription.md) when speech-to-text is requested.
 - Read [references/output-and-verification.md](references/output-and-verification.md) when choosing output structure or validating deliverables.
+- Read [references/search.md](references/search.md) for keyword discovery,
+  threshold filtering, browser login, metric semantics, and search QA.
 
 ## Commands
 
@@ -29,6 +31,22 @@ Inspect without downloading:
 ```powershell
 python scripts/media_claw.py inspect <url>
 ```
+
+Search Xiaohongshu by keyword and qualify visible image-post results:
+
+```powershell
+python scripts/media_claw.py search "七夕礼物" "抽象礼物" "礼物选择" `
+  --platform xiaohongshu --content-type images `
+  --min-views 300 --min-likes 20 --output-dir <project>/search
+```
+
+Search uses an isolated local browser profile and may require an interactive
+login on first use. Treat unavailable metrics as unknown rather than zero; the
+default rejects a result when a required metric is not publicly visible.
+When an authorized Chrome/Edge debugging instance already exists, pass
+`--cdp-url http://127.0.0.1:9222` to reuse its login state without reading or
+exporting cookies. The collector observes page-generated search JSON and uses
+the DOM only as a fallback.
 
 Download a single video with best video/audio merged to MP4:
 

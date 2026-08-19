@@ -25,7 +25,7 @@ Maintain `media-claw` as a portable Codex skill for authorized local media acqui
 Before declaring changes complete, run:
 
 ```powershell
-python -m py_compile scripts/media_claw.py scripts/transcribe_media.py
+python -m py_compile scripts/media_claw.py scripts/media_search.py scripts/xiaohongshu.py scripts/transcribe_media.py
 python -m unittest discover -s tests -v
 python C:\Users\PerrinPC\.codex\skills\.system\skill-creator\scripts\quick_validate.py .
 ```
