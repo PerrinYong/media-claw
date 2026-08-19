@@ -22,6 +22,7 @@ Read only the reference relevant to the task:
 - Read [references/search.md](references/search.md) for keyword discovery,
   threshold filtering, browser login, metric semantics, and search QA.
 - Read [references/browser-automation.md](references/browser-automation.md) when a task needs an existing login session, browser-side diagnostics, console/network inspection, or repeated interactive verification.
+- Read [references/batch-collection.md](references/batch-collection.md) when the user requests many Xiaohongshu image posts, resumable acquisition, recovery of missing search results, or batch acceptance evidence.
 
 ## Commands
 
@@ -51,6 +52,25 @@ the DOM only as a fallback.
 
 When the user explicitly says unavailable metrics should not restrict results,
 pass `--missing-metric-policy ignore` and disclose which metrics were unknown.
+
+Download matched Xiaohongshu image posts from a completed search report. This
+command resumes verified existing outputs and stops after the requested sample
+size; omit `--target-count` to attempt every matched result:
+
+```powershell
+python scripts/media_claw.py batch-download `
+  --report <SEARCH_RESULTS-json-path> `
+  --output-dir <project>/outputs --target-count 100 `
+  --cdp-url http://127.0.0.1:9222
+```
+
+Verify all normalized image-post outputs without network access:
+
+```powershell
+python scripts/media_claw.py verify-outputs --output-dir <project>/outputs `
+  --audit-json <project>/docs/batch-progress.json `
+  --audit-json <project>/docs/batch-events.jsonl
+```
 
 Download a single video with best video/audio merged to MP4:
 

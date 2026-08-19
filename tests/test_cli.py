@@ -61,6 +61,24 @@ class MediaClawTests(unittest.TestCase):
                 "search", "礼物", "--output-dir", "out", "--min-views", "-1",
             ])
 
+    def test_batch_download_parser_accepts_resume_controls(self):
+        parser = MODULE.build_parser()
+        args = parser.parse_args([
+            "batch-download", "--report", "qualified.json",
+            "--output-dir", "outputs", "--cdp-url", "http://127.0.0.1:9222",
+            "--target-count", "100", "--delay", "0.5",
+        ])
+        self.assertEqual(args.target_count, 100)
+        self.assertEqual(args.delay, 0.5)
+
+    def test_verify_outputs_parser_accepts_multiple_audit_files(self):
+        parser = MODULE.build_parser()
+        args = parser.parse_args([
+            "verify-outputs", "--output-dir", "outputs",
+            "--audit-json", "progress.json", "--audit-json", "events.jsonl",
+        ])
+        self.assertEqual(args.audit_json, [Path("progress.json"), Path("events.jsonl")])
+
     def test_xiaohongshu_images_command_ignores_missing_video_formats(self):
         parser = MODULE.build_parser()
         args = parser.parse_args([

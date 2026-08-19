@@ -14,11 +14,15 @@ from urllib.parse import urlparse
 
 if __package__:
     from .media_search import run_search
+    from .verify_outputs import run_verify
     from .xiaohongshu import XiaohongshuError, download_image_post, is_xiaohongshu_host
+    from .xiaohongshu_batch import run_batch
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from media_search import run_search
+    from verify_outputs import run_verify
     from xiaohongshu import XiaohongshuError, download_image_post, is_xiaohongshu_host
+    from xiaohongshu_batch import run_batch
 
 MEDIA_EXTENSIONS = {".mp4", ".mkv", ".webm", ".mov", ".m4a", ".mp3", ".opus", ".ogg", ".wav", ".flac"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
@@ -31,6 +35,16 @@ def metric_threshold(value: str) -> int:
         raise argparse.ArgumentTypeError("must be an integer") from error
     if not 0 <= parsed <= 1_000_000_000:
         raise argparse.ArgumentTypeError("must be between 0 and 1000000000")
+    return parsed
+
+
+def nonnegative_seconds(value: str) -> float:
+    try:
+        parsed = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be a number") from error
+    if not 0 <= parsed <= 60:
+        raise argparse.ArgumentTypeError("must be between 0 and 60")
     return parsed
 
 
@@ -298,6 +312,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     search_parser.add_argument("--headless", action="store_true")
     search_parser.add_argument("--login-timeout", type=int, choices=range(0, 601), default=120, metavar="0..600")
+    batch_parser = sub.add_parser(
+        "batch-download",
+        help="Resume-download matched Xiaohongshu image posts from a search report",
+    )
+    batch_parser.add_argument("--report", type=Path, required=True)
+    batch_parser.add_argument("--output-dir", type=Path, required=True)
+    batch_parser.add_argument("--cdp-url", required=True)
+    batch_parser.add_argument("--progress", type=Path)
+    batch_parser.add_argument("--events", type=Path)
+    batch_parser.add_argument(
+        "--target-count", type=int, choices=range(1, 501), metavar="1..500",
+        help="Stop after this many verified posts; default is every matched result",
+    )
+    batch_parser.add_argument("--scrolls", type=int, choices=range(1, 101), default=16, metavar="1..100")
+    batch_parser.add_argument("--login-timeout", type=int, choices=range(0, 601), default=300, metavar="0..600")
+    batch_parser.add_argument("--delay", type=nonnegative_seconds, default=1.5, metavar="0..60")
+    verify_parser = sub.add_parser(
+        "verify-outputs", help="Offline-verify normalized image-post outputs and audit JSON logs",
+    )
+    verify_parser.add_argument("--output-dir", type=Path, required=True)
+    verify_parser.add_argument("--audit-json", type=Path, action="append")
+    verify_parser.add_argument(
+        "--sanitize-audit", action="store_true",
+        help="Atomically redact sensitive values in supplied audit JSON/JSONL before verification",
+    )
+    verify_parser.add_argument("--report", type=Path)
     download_parser = sub.add_parser("download", help="Download video or image-post content")
     add_download_options(download_parser)
     capture_parser = sub.add_parser("capture", help="Download and optionally transcribe content")
@@ -316,6 +356,10 @@ def main() -> int:
     args = build_parser().parse_args()
     if args.command == "search":
         return run_search(args)
+    if args.command == "batch-download":
+        return run_batch(args)
+    if args.command == "verify-outputs":
+        return run_verify(args)
     validate_url(args.url)
     if args.command == "inspect":
         return inspect(args.url, args)

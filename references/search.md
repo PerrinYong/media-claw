@@ -10,6 +10,8 @@ or third-party parsing sites.
 For existing authenticated sessions, browser-side diagnostics, and optional
 Agent interaction tools, also read
 [browser-automation.md](browser-automation.md).
+For resumable acquisition of many matched image posts and its acceptance
+criteria, read [batch-collection.md](batch-collection.md).
 
 For Xiaohongshu image posts:
 
