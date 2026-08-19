@@ -17,6 +17,7 @@ Maintain `media-claw` as a portable Codex skill for authorized local media acqui
 - Prefer maintained public tooling and documented platform behavior over private endpoint reconstruction.
 - Keep authentication optional and explicit. Never log cookie values or credentials.
 - Add platform support through a narrow adapter or yt-dlp extractor path; do not let one platform's workaround weaken shared safety checks.
+- For login-dependent browser flows, prefer attaching over CDP to a dedicated user-authorized browser profile. Observe page-generated responses or visible DOM state instead of copying, exporting, or printing cookies. Create and close only task-owned tabs when attached to an existing browser.
 - Preserve existing commands when extending the CLI.
 - Keep Windows-safe Unicode filenames and avoid overwriting by default.
 

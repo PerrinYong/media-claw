@@ -20,6 +20,27 @@ USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
+BROWSER_NOTE_STATE_SCRIPT = """id => {
+  const n = window.__INITIAL_STATE__?.note?.noteDetailMap?.[id]?.note || {};
+  const clean = {};
+  clean[id] = {note: {
+    noteId: n.noteId || id,
+    title: n.title || '',
+    desc: n.desc || '',
+    user: {nickname: n.user?.nickname || '', userId: n.user?.userId || ''},
+    tagList: (n.tagList || []).map(tag => ({name: tag?.name || ''})),
+    imageList: (n.imageList || []).map(image => ({
+      width: image?.width,
+      height: image?.height,
+      urlDefault: String(image?.urlDefault || ''),
+      infoList: (image?.infoList || []).map(info => ({
+        imageScene: String(info?.imageScene || ''),
+        url: String(info?.url || ''),
+      })),
+    })),
+  }};
+  return JSON.stringify({note: {noteDetailMap: clean}});
+}"""
 
 
 class XiaohongshuError(RuntimeError):
@@ -65,6 +86,18 @@ def _is_xiaohongshu_cdn(url: str) -> bool:
         parsed.scheme == "https"
         and (host == XIAOHONGSHU_CDN_HOST or host.endswith(f".{XIAOHONGSHU_CDN_HOST}"))
     )
+
+
+def _normalized_xiaohongshu_cdn_url(url: str) -> str | None:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme == "http" and (host == XIAOHONGSHU_CDN_HOST or host.endswith(f".{XIAOHONGSHU_CDN_HOST}")):
+        url = parsed._replace(scheme="https").geturl()
+    return url if _is_xiaohongshu_cdn(url) else None
+
+
+def _canonical_note_url(note_id: str) -> str:
+    return f"https://www.xiaohongshu.com/explore/{note_id}"
 
 
 def _extract_braced_object(source: str, start: int) -> str:
@@ -120,8 +153,8 @@ def _source_image_url(image: dict[str, Any]) -> str | None:
     # urlDefault is the note's source image asset; urlPre is only the preview rendition.
     for key in ("urlDefault", "url_default"):
         candidate = image.get(key)
-        if isinstance(candidate, str) and _is_xiaohongshu_cdn(candidate):
-            return candidate
+        if isinstance(candidate, str) and (normalized := _normalized_xiaohongshu_cdn_url(candidate)):
+            return normalized
 
     info_list = image.get("infoList") or image.get("info_list") or []
     if not isinstance(info_list, list):
@@ -133,8 +166,8 @@ def _source_image_url(image: dict[str, Any]) -> str | None:
         if scene != "WB_DFT":
             continue
         candidate = item.get("url")
-        if isinstance(candidate, str) and _is_xiaohongshu_cdn(candidate):
-            return candidate
+        if isinstance(candidate, str) and (normalized := _normalized_xiaohongshu_cdn_url(candidate)):
+            return normalized
     return None
 
 
@@ -187,7 +220,7 @@ def extract_post(webpage: str, canonical_url: str) -> XiaohongshuPost:
     title = str(note.get("title") or "").strip() or description.splitlines()[0][:80] or note_id
     return XiaohongshuPost(
         note_id=note_id,
-        canonical_url=canonical_url,
+        canonical_url=_canonical_note_url(note_id),
         title=title,
         description=description,
         author=str(user.get("nickname") or "").strip(),
@@ -263,6 +296,85 @@ def _download_image(ydl: Any, image: XiaohongshuImage, directory: Path, index: i
             part_path.unlink(missing_ok=True)
 
 
+def _save_image_post(ydl: Any, post: XiaohongshuPost, output_dir: Path, overwrite: bool) -> XiaohongshuDownload:
+    directory = output_dir / f"{_safe_name(post.title)} [{post.note_id}]"
+    directory.mkdir(parents=True, exist_ok=True)
+    paths = [
+        _download_image(ydl, image, directory, index, overwrite)
+        for index, image in enumerate(post.images, start=1)
+    ]
+
+    description_path = directory / "description.txt"
+    description_path.write_text(post.description, encoding="utf-8")
+    metadata_path = directory / "note.json"
+    metadata = {
+        "schema_version": 1,
+        "platform": "xiaohongshu",
+        "id": post.note_id,
+        "source_url": post.canonical_url,
+        "canonical_url": post.canonical_url,
+        "title": post.title,
+        "description": post.description,
+        "author": post.author,
+        "author_id": post.author_id,
+        "tags": post.tags,
+        "content_type": "image_post",
+        "image_count": len(paths),
+        "watermark_free": True,
+        "asset_selection": "urlDefault source assets from public note metadata",
+        "downloaded_at": datetime.now(timezone.utc).isoformat(),
+        "images": [
+            {
+                "index": index,
+                "file": path.name,
+                "source_url": image.url,
+                "width": image.width,
+                "height": image.height,
+            }
+            for index, (path, image) in enumerate(zip(paths, post.images), start=1)
+        ],
+    }
+    metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return XiaohongshuDownload(directory, paths, metadata_path, description_path)
+
+
+def download_image_post_from_webpage(
+    webpage: str,
+    canonical_url: str,
+    output_dir: Path,
+    *,
+    overwrite: bool = False,
+) -> XiaohongshuDownload:
+    """Save a note already loaded by an authorized browser without importing its cookies."""
+    from yt_dlp import YoutubeDL
+
+    post = extract_post(webpage, canonical_url)
+    with YoutubeDL({"quiet": True, "noprogress": True}) as ydl:
+        return _save_image_post(ydl, post, output_dir, overwrite)
+
+
+def download_image_post_from_browser_page(
+    page: Any,
+    output_dir: Path,
+    *,
+    overwrite: bool = False,
+) -> XiaohongshuDownload:
+    """Project a loaded authorized detail page to public note fields and save it."""
+    url_match = NOTE_ID_RE.search(page.url)
+    if not url_match:
+        raise XiaohongshuError("The browser is not showing a Xiaohongshu note detail page")
+    note_id = url_match.group(1)
+    state_json = page.evaluate(BROWSER_NOTE_STATE_SCRIPT, note_id)
+    if not isinstance(state_json, str) or not state_json.startswith("{"):
+        raise XiaohongshuError("The browser detail page did not expose serializable note metadata")
+    return download_image_post_from_webpage(
+        f"window.__INITIAL_STATE__ = {state_json};",
+        page.url,
+        output_dir,
+        overwrite=overwrite,
+    )
+
+
 def download_image_post(
     url: str,
     output_dir: Path,
@@ -291,45 +403,6 @@ def download_image_post(
             if not is_xiaohongshu_host(urlparse(canonical_url).hostname):
                 raise XiaohongshuError(f"Share link redirected outside Xiaohongshu: {canonical_url}")
             post = extract_post(webpage, canonical_url)
-
-            directory = output_dir / f"{_safe_name(post.title)} [{post.note_id}]"
-            directory.mkdir(parents=True, exist_ok=True)
-            paths = [
-                _download_image(ydl, image, directory, index, overwrite)
-                for index, image in enumerate(post.images, start=1)
-            ]
+            return _save_image_post(ydl, post, output_dir, overwrite)
     except (RequestError, DownloadError) as error:
         raise XiaohongshuError(f"Xiaohongshu request failed: {error}") from error
-
-    description_path = directory / "description.txt"
-    description_path.write_text(post.description, encoding="utf-8")
-    metadata_path = directory / "note.json"
-    metadata = {
-        "schema_version": 1,
-        "platform": "xiaohongshu",
-        "id": post.note_id,
-        "source_url": url,
-        "canonical_url": post.canonical_url,
-        "title": post.title,
-        "description": post.description,
-        "author": post.author,
-        "author_id": post.author_id,
-        "tags": post.tags,
-        "content_type": "image_post",
-        "image_count": len(paths),
-        "watermark_free": True,
-        "asset_selection": "urlDefault source assets from public note metadata",
-        "downloaded_at": datetime.now(timezone.utc).isoformat(),
-        "images": [
-            {
-                "index": index,
-                "file": path.name,
-                "source_url": image.url,
-                "width": image.width,
-                "height": image.height,
-            }
-            for index, (path, image) in enumerate(zip(paths, post.images), start=1)
-        ],
-    }
-    metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return XiaohongshuDownload(directory, paths, metadata_path, description_path)

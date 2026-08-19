@@ -21,10 +21,11 @@ Read only the reference relevant to the task:
 - Read [references/output-and-verification.md](references/output-and-verification.md) when choosing output structure or validating deliverables.
 - Read [references/search.md](references/search.md) for keyword discovery,
   threshold filtering, browser login, metric semantics, and search QA.
+- Read [references/browser-automation.md](references/browser-automation.md) when a task needs an existing login session, browser-side diagnostics, console/network inspection, or repeated interactive verification.
 
 ## Commands
 
-Install runtime dependencies once with `python -m pip install -r requirements.txt`. FFmpeg and ffprobe must also be available on `PATH`.
+Install runtime dependencies once with Python 3.11 or newer using `python -m pip install -r requirements.txt`. FFmpeg and ffprobe must also be available on `PATH`.
 
 Inspect without downloading:
 
@@ -47,6 +48,9 @@ When an authorized Chrome/Edge debugging instance already exists, pass
 `--cdp-url http://127.0.0.1:9222` to reuse its login state without reading or
 exporting cookies. The collector observes page-generated search JSON and uses
 the DOM only as a fallback.
+
+When the user explicitly says unavailable metrics should not restrict results,
+pass `--missing-metric-policy ignore` and disclose which metrics were unknown.
 
 Download a single video with best video/audio merged to MP4:
 
@@ -80,6 +84,7 @@ an authorized login.
 - Download only public content or content the user owns or is authorized to save.
 - Do not bypass DRM, paywalls, membership entitlements, geographic restrictions, deleted/private posts, or anti-bot controls.
 - Try public access first. Use the user's authorized browser session only when needed and approved; never request or print credentials.
+- When reusing an existing authorized browser, prefer a local CDP attachment, open a task-owned tab, and close only that tab. Do not export cookies merely to make automation easier.
 - Store exported cookies only under an ignored secrets/config location and never commit them.
 - Treat direct media URLs as temporary implementation details, not deliverables.
 - Default to a single selected item. Download playlists, channels, multi-P collections, or author feeds only when explicitly requested.

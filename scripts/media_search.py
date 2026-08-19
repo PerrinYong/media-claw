@@ -19,6 +19,7 @@ COUNT_RE = re.compile(r"(?P<number>\d+(?:\.\d+)?)\s*(?P<unit>[万千亿wkmb]?)",
 NOTE_ID_RE = re.compile(r"/(?:explore|discovery/item|search_result)/([0-9a-f]{20,})", re.IGNORECASE)
 LOGIN_TEXT = "登录后查看搜索结果"
 CARD_SELECTOR = "section.note-item, .note-item"
+VERIFICATION_REQUIRED = "Xiaohongshu risk control: CAPTCHA or browser verification required"
 
 
 class MediaSearchError(RuntimeError):
@@ -175,10 +176,13 @@ def merge_results(results: list[SearchResult]) -> list[SearchResult]:
             continue
         existing.matched_keywords = sorted(set(existing.matched_keywords + result.matched_keywords))
         existing.data_sources = sorted(set(existing.data_sources + result.data_sources))
-        if not existing.title and result.title:
+        structured = "page_json" in result.data_sources
+        if result.title and (structured or not existing.title):
             existing.title = result.title
-        if not existing.author and result.author:
+        if result.author and (structured or not existing.author):
             existing.author = result.author
+        if structured and result.content_type in {"images", "video"}:
+            existing.content_type = result.content_type
         if existing.likes is None or (result.likes is not None and result.likes > existing.likes):
             existing.likes = result.likes
         if existing.views is None or (result.views is not None and result.views > existing.views):
@@ -238,13 +242,13 @@ def detect_blocked_page(url: str, title: str, body_text: str) -> str | None:
     lowered = body_text.lower()
     if "ip at risk" in lowered or "error_code=300012" in lowered:
         return "Xiaohongshu risk control (300012): IP at risk"
-    challenge_markers = ("验证码", "安全验证", "请完成验证", "captcha")
+    challenge_markers = ("安全验证", "请完成验证", "图形验证码", "滑块验证", "captcha")
     parsed_url = urlparse(url)
     if (
         any(marker in lowered for marker in challenge_markers)
         or any(marker in parsed_url.path.lower() for marker in ("captcha", "verify", "challenge"))
     ):
-        return "Xiaohongshu risk control: CAPTCHA or browser verification required"
+        return VERIFICATION_REQUIRED
     return None
 
 
@@ -257,28 +261,44 @@ def _raise_if_blocked(page: Any) -> None:
 def _wait_for_login(page: Any, *, timeout_seconds: int, headless: bool) -> None:
     body = page.locator("body")
     body_text = body.inner_text()
-    _raise_if_blocked(page)
+    blocked_reason = detect_blocked_page(page.url, page.title(), body_text)
+    verification_required = blocked_reason == VERIFICATION_REQUIRED
+    if blocked_reason and not verification_required:
+        raise SearchRiskControl(blocked_reason)
     login_required = LOGIN_TEXT in body_text or "新用户可直接登录" in body_text
-    if not login_required:
+    if not login_required and not verification_required:
         return
     if headless or timeout_seconds <= 0:
+        if verification_required:
+            raise SearchRiskControl(
+                f"{VERIFICATION_REQUIRED}. Re-run headed and complete it manually."
+            )
         raise SearchAuthenticationRequired(
             "Xiaohongshu search requires login. Re-run without --headless and "
             "authenticate in the opened or connected authorized browser."
         )
+    prompt = "browser verification" if verification_required else "login"
+    marker = "VERIFICATION_REQUIRED" if verification_required else "AUTH_REQUIRED"
     print(
-        f"AUTH_REQUIRED: Complete Xiaohongshu login in the opened browser "
+        f"{marker}: Complete Xiaohongshu {prompt} in the opened browser "
         f"within {timeout_seconds} seconds.",
         flush=True,
     )
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         page.wait_for_timeout(1_000)
-        _raise_if_blocked(page)
         current_text = body.inner_text()
-        if LOGIN_TEXT not in current_text and "新用户可直接登录" not in current_text:
-            page.reload(wait_until="domcontentloaded")
+        current_reason = detect_blocked_page(page.url, page.title(), current_text)
+        if current_reason and current_reason != VERIFICATION_REQUIRED:
+            raise SearchRiskControl(current_reason)
+        login_still_required = LOGIN_TEXT in current_text or "新用户可直接登录" in current_text
+        verification_still_required = current_reason == VERIFICATION_REQUIRED
+        if not login_still_required and not verification_still_required:
+            if login_required:
+                page.reload(wait_until="domcontentloaded")
             return
+    if verification_required:
+        raise SearchRiskControl("Timed out waiting for manual Xiaohongshu browser verification")
     raise SearchAuthenticationRequired("Timed out waiting for Xiaohongshu browser login")
 
 
@@ -305,14 +325,10 @@ def _wait_for_search_shell(
     timeout_seconds: int = 15,
 ) -> None:
     label = {"images": "图文", "video": "视频"}.get(content_type, "全部")
-    selector = {"images": "#note", "video": "#video"}.get(content_type, "#all")
+    selector = {"images": "#image, #note", "video": "#video"}.get(content_type, "#all")
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
-        _raise_if_blocked(page)
-        body_text = page.locator("body").inner_text()
-        if LOGIN_TEXT in body_text or "新用户可直接登录" in body_text:
-            _wait_for_login(page, timeout_seconds=login_timeout, headless=headless)
-            continue
+        _wait_for_login(page, timeout_seconds=login_timeout, headless=headless)
         if page.locator(CARD_SELECTOR).count() or _visible_locator(page, selector, label):
             return
         page.wait_for_timeout(500)
@@ -323,7 +339,7 @@ def _wait_for_search_shell(
 
 
 def _select_content_type(page: Any, content_type: str) -> None:
-    selector = {"images": "#note", "video": "#video"}.get(content_type)
+    selector = {"images": "#image, #note", "video": "#video"}.get(content_type)
     if not selector:
         return
     label = {"images": "图文", "video": "视频"}[content_type]
@@ -335,7 +351,7 @@ def _select_content_type(page: Any, content_type: str) -> None:
 
 
 def _content_filter_active(page: Any, content_type: str) -> bool:
-    selector = {"images": "#note", "video": "#video"}.get(content_type)
+    selector = {"images": "#image, #note", "video": "#video"}.get(content_type)
     if not selector:
         return True
     label = {"images": "图文", "video": "视频"}[content_type]
@@ -360,14 +376,11 @@ def _wait_for_result_cards(
     login_timeout: int,
     headless: bool,
     timeout_seconds: int = 15,
-) -> None:
+) -> bool:
     deadline = time.monotonic() + timeout_seconds
+    locally_filterable = False
     while time.monotonic() < deadline:
-        _raise_if_blocked(page)
-        body_text = page.locator("body").inner_text()
-        if LOGIN_TEXT in body_text or "新用户可直接登录" in body_text:
-            _wait_for_login(page, timeout_seconds=login_timeout, headless=headless)
-            continue
+        _wait_for_login(page, timeout_seconds=login_timeout, headless=headless)
         cards = _extract_visible_cards(page)
         eligible = (
             cards
@@ -379,10 +392,14 @@ def _wait_for_result_cards(
             if content_type == "all"
             else [result for result in page_json_results if result.content_type == content_type]
         )
-        if (eligible or json_eligible) and _content_filter_active(page, content_type):
-            return
+        if eligible or json_eligible:
+            if _content_filter_active(page, content_type):
+                return True
+            locally_filterable = True
         page.wait_for_timeout(500)
     _raise_if_blocked(page)
+    if locally_filterable:
+        return False
     raise MediaSearchError(
         f"No Xiaohongshu result cards appeared within {timeout_seconds} seconds"
     )
@@ -461,7 +478,7 @@ def _collect_keyword(
 
     page.on("response", capture_search_response)
     url = (
-        "https://www.xiaohongshu.com/search_result"
+        "https://www.xiaohongshu.com/search_result/"
         f"?keyword={quote(keyword)}&source=web_search_result_notes"
     )
     try:
@@ -473,13 +490,18 @@ def _collect_keyword(
             headless=headless,
         )
         _select_content_type(page, content_type)
-        _wait_for_result_cards(
+        filter_confirmed = _wait_for_result_cards(
             page,
             content_type=content_type,
             page_json_results=page_json_results,
             login_timeout=login_timeout,
             headless=headless,
         )
+        if not filter_confirmed:
+            capture_warnings.append(
+                "Xiaohongshu content-filter activation could not be confirmed; "
+                f"{content_type} results were filtered locally from page JSON and DOM cards."
+            )
 
         collected: list[SearchResult] = []
         for scroll_index in range(scrolls + 1):
@@ -652,7 +674,7 @@ def build_report(
             "missing_views": sum(result.views is None for result in results),
             "missing_likes": sum(result.likes is None for result in results),
             "keywords_completed": sum(run.status == "complete" for run in keyword_runs or []),
-            "keywords_total": len(keyword_runs or []),
+            "keywords_total": len(keywords),
         },
         "results": [asdict(result) for result in results],
     }
@@ -728,6 +750,13 @@ def run_search(args: Any) -> int:
     except MediaSearchError as error:
         status = "failed"
         error_message = str(error)
+
+    if status != "complete" and not keyword_runs:
+        keyword_runs = [KeywordRun(keywords[0], status, 0, error_message)]
+        keyword_runs.extend(
+            KeywordRun(keyword, "not_attempted", 0, f"Stopped after {status}")
+            for keyword in keywords[1:]
+        )
 
     report = build_report(
         platform=args.platform,

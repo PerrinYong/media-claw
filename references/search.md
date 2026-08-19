@@ -7,6 +7,10 @@ local browser profile, reads visible result cards, applies explicit thresholds,
 and writes auditable JSON and CSV reports. It does not call private signing APIs
 or third-party parsing sites.
 
+For existing authenticated sessions, browser-side diagnostics, and optional
+Agent interaction tools, also read
+[browser-automation.md](browser-automation.md).
+
 For Xiaohongshu image posts:
 
 ```powershell
@@ -68,6 +72,9 @@ short-lived `xsec_token` values and other URL tracking parameters.
 - Counts are point-in-time observations and can change after collection.
 - Report rows include `data_sources` (`page_json`, `dom`, or both) so data
   provenance can be audited. Short-lived tokens from page JSON are discarded.
+- The collector attempts the platform content-type filter first. If a page
+  redraw prevents its active state from being confirmed but JSON/DOM records
+  still identify content type, it filters locally and records a keyword warning.
 
 ## Quality and failure checks
 
@@ -76,9 +83,12 @@ short-lived `xsec_token` values and other URL tracking parameters.
 2. Check `metric_availability` before interpreting `matched_results`.
 3. Inspect several report URLs in the browser to confirm title, author, content
    type, and visible count alignment.
-4. Treat login, CAPTCHA, risk-control, and empty result pages as stopping
-   conditions. `risk_control` reports include the platform error code and
-   message when available. Do not bypass them; retry later from an ordinary,
-   trusted network and a headed authorized browser profile.
+4. In headed mode, ordinary login and CAPTCHA/browser verification may pause for
+   the user to complete them manually within `--login-timeout`; this is not an
+   automated bypass. Headless verification, timeouts, IP risk-control, and
+   platform error pages are stopping conditions. `risk_control` reports include
+   the platform error code and message when available.
 5. Keep the raw report even when no result matches; zero matches can be the
    correct result of strict thresholds or unavailable required metrics.
+6. If `missing_metric_policy=ignore`, describe a match as satisfying all
+   available required metrics; never imply that an unavailable metric passed.

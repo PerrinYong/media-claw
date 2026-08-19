@@ -4,6 +4,8 @@ import importlib.util
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "media_search.py"
@@ -158,6 +160,53 @@ class MediaSearchTests(unittest.TestCase):
         self.assertEqual(merged[0].likes, 30)
         self.assertEqual(merged[0].matched_keywords, ["七夕礼物", "抽象礼物"])
 
+    def test_page_json_metadata_wins_over_rendered_card_text(self):
+        rendered = MODULE.SearchResult(
+            platform="xiaohongshu",
+            note_id="same",
+            url="https://example.test/one",
+            title="",
+            author="作者2026-08-19",
+            content_type="images",
+            likes=20,
+            views=None,
+            data_sources=["dom"],
+        )
+        structured = MODULE.SearchResult(
+            platform="xiaohongshu",
+            note_id="same",
+            url="https://example.test/one",
+            title="结构化标题",
+            author="作者",
+            content_type="images",
+            likes=20,
+            views=None,
+            data_sources=["page_json"],
+        )
+        merged = MODULE.merge_results([rendered, structured])
+        self.assertEqual(merged[0].title, "结构化标题")
+        self.assertEqual(merged[0].author, "作者")
+
+    def test_result_wait_falls_back_to_local_content_type_filtering(self):
+        page = SimpleNamespace(wait_for_timeout=lambda _milliseconds: None)
+        cards = [{"content_type": "images"}]
+        with (
+            patch.object(MODULE, "_wait_for_login"),
+            patch.object(MODULE, "_extract_visible_cards", return_value=cards),
+            patch.object(MODULE, "_content_filter_active", return_value=False),
+            patch.object(MODULE, "_raise_if_blocked"),
+            patch.object(MODULE.time, "monotonic", side_effect=[0, 0, 2]),
+        ):
+            confirmed = MODULE._wait_for_result_cards(
+                page,
+                content_type="images",
+                page_json_results=[],
+                login_timeout=0,
+                headless=True,
+                timeout_seconds=1,
+            )
+        self.assertFalse(confirmed)
+
     def test_detects_risk_control_redirect_from_loading_title(self):
         title = (
             "Loading http://www.xiaohongshu.com/website-login/error"
@@ -184,6 +233,14 @@ class MediaSearchTests(unittest.TestCase):
             "Xiaohongshu risk control: CAPTCHA or browser verification required",
         )
 
+    def test_sms_login_form_is_not_misclassified_as_captcha(self):
+        reason = MODULE.detect_blocked_page(
+            "https://www.xiaohongshu.com/search_result/?keyword=test",
+            "test - 小红书搜索",
+            "登录后查看搜索结果 手机号登录 获取验证码 新用户可直接登录",
+        )
+        self.assertIsNone(reason)
+
     def test_csv_cells_are_safe_for_spreadsheet_opening(self):
         self.assertEqual(MODULE._csv_safe("=HYPERLINK(\"bad\")"), "'=HYPERLINK(\"bad\")")
         self.assertEqual(MODULE._csv_safe("normal title"), "normal title")
@@ -208,6 +265,21 @@ class MediaSearchTests(unittest.TestCase):
         self.assertEqual(report["summary"]["keywords_completed"], 0)
         self.assertEqual(report["summary"]["keywords_total"], 2)
         self.assertEqual(report["keyword_runs"][1]["status"], "not_attempted")
+
+    def test_report_counts_requested_keywords_when_collection_fails_before_runs(self):
+        report = MODULE.build_report(
+            platform="xiaohongshu",
+            keywords=["七夕礼物", "抽象礼物", "礼物选择"],
+            content_type="images",
+            min_views=300,
+            min_likes=20,
+            missing_metric_policy="reject",
+            results=[],
+            keyword_runs=[],
+            status="failed",
+            error="navigation failed",
+        )
+        self.assertEqual(report["summary"]["keywords_total"], 3)
 
 
 if __name__ == "__main__":

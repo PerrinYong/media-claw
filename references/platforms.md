@@ -33,6 +33,12 @@ Use the current yt-dlp release first. It supplies maintained extractors and norm
 - Only HTTPS assets on `xhscdn.com` are accepted. The adapter does not use
   third-party parsing services, private signing APIs, or watermark inpainting.
 - Login prompts, risk-control pages, deleted notes, and private notes are stopping conditions. Do not reverse-engineer signing or anti-bot endpoints.
+- A note opened from search may require the same authorized browser context and
+  a short-lived card URL. Keep that URL in memory only. If the browser exposes
+  the public note state after manual verification, use
+  `download_image_post_from_browser_page` to project only the required public
+  fields and reuse the normal source-image checks
+  without exporting browser cookies. Persist only the token-free canonical URL.
 
 ## Other platforms
 
