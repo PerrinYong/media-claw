@@ -4,6 +4,8 @@ import importlib.util
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "media_claw.py"
@@ -22,6 +24,7 @@ class MediaClawTests(unittest.TestCase):
             "https://youtu.be/example": "youtube",
             "https://www.youtube.com/watch?v=example": "youtube",
             "https://www.xiaohongshu.com/explore/abc": "xiaohongshu",
+            "https://xhslink.com/a/example": "xiaohongshu",
             "https://example.com/media": "generic",
         }
         for url, expected in cases.items():
@@ -58,6 +61,24 @@ class MediaClawTests(unittest.TestCase):
         self.assertEqual(kind, "video")
         self.assertIn("--download-sections", command)
         self.assertIn("*0-5", command)
+
+    def test_xiaohongshu_image_posts_use_source_asset_adapter(self):
+        parser = MODULE.build_parser()
+        args = parser.parse_args([
+            "download", "https://www.xiaohongshu.com/explore/1234567890abcdef12345678",
+            "--output-dir", "out", "--kind", "images",
+        ])
+        expected_paths = [Path("out/post/01.jpg")]
+        result = SimpleNamespace(
+            directory=Path("out/post"),
+            images=expected_paths,
+            metadata=Path("out/post/note.json"),
+            description=Path("out/post/description.txt"),
+        )
+        with patch.object(MODULE, "download_image_post", return_value=result) as download:
+            code, paths, kind = MODULE.run_download(args)
+        self.assertEqual((code, paths, kind), (0, expected_paths, "images"))
+        download.assert_called_once()
 
     def test_youtube_remote_component_is_opt_in(self):
         default = MODULE.runtime_args("https://www.youtube.com/watch?v=abc", False)

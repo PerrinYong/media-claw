@@ -21,10 +21,17 @@ Use the current yt-dlp release first. It supplies maintained extractors and norm
 
 ## Xiaohongshu
 
-- Current yt-dlp includes the `XiaoHongShu` extractor for `xiaohongshu.com/explore/...` and `/discovery/item/...` URLs.
-- Video notes expose video formats. Image/text notes expose images as thumbnail entries plus title, description, tags, and uploader ID.
-- Use `--kind images` to skip video transfer, save all available images, and write description/JSON metadata.
-- Share links may need to be resolved to a supported canonical URL. Preserve required public query tokens during inspection.
+- Video notes continue to use yt-dlp's `XiaoHongShu` extractor.
+- Image/text notes use the local Xiaohongshu adapter. It reads the public page's
+  embedded note metadata and downloads each `urlDefault` or `WB_DFT` source
+  image instead of screenshotting or saving a watermarked preview rendition.
+- Use `--kind images` to save numbered images plus `description.txt` and
+  normalized `note.json` metadata. Source formats are preserved; the adapter
+  does not recompress or modify image pixels.
+- Canonical `xiaohongshu.com` note URLs and `xhslink.com` share links are
+  accepted. Redirected canonical URLs retain required public query tokens.
+- Only HTTPS assets on `xhscdn.com` are accepted. The adapter does not use
+  third-party parsing services, private signing APIs, or watermark inpainting.
 - Login prompts, risk-control pages, deleted notes, and private notes are stopping conditions. Do not reverse-engineer signing or anti-bot endpoints.
 
 ## Other platforms

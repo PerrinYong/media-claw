@@ -12,6 +12,12 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+if __package__:
+    from .xiaohongshu import XiaohongshuError, download_image_post, is_xiaohongshu_host
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from xiaohongshu import XiaohongshuError, download_image_post, is_xiaohongshu_host
+
 MEDIA_EXTENSIONS = {".mp4", ".mkv", ".webm", ".mov", ".m4a", ".mp3", ".opus", ".ogg", ".wav", ".flac"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
 
@@ -28,7 +34,7 @@ def detect_platform(url: str) -> str:
         return "bilibili"
     if host == "youtu.be" or host.endswith(".youtube.com"):
         return "youtube"
-    if host.endswith(".xiaohongshu.com") or host == "xiaohongshu.com":
+    if is_xiaohongshu_host(host):
         return "xiaohongshu"
     return "generic"
 
@@ -70,6 +76,15 @@ def authentication_args(args: argparse.Namespace) -> list[str]:
     return result
 
 
+def resolved_cookies_file(args: argparse.Namespace) -> Path | None:
+    if not args.cookies_file:
+        return None
+    cookies = args.cookies_file.resolve()
+    if not cookies.is_file():
+        raise SystemExit(f"Cookies file not found: {cookies}")
+    return cookies
+
+
 def inspect(url: str, args: argparse.Namespace) -> int:
     command = yt_dlp_command() + [
         "--simulate", "--no-playlist", "--ignore-no-formats-error",
@@ -98,11 +113,16 @@ def ffprobe(path: Path) -> dict[str, object]:
     return json.loads(result.stdout)
 
 
-def build_download_command(args: argparse.Namespace, output_dir: Path) -> tuple[list[str], str]:
+def resolve_download_kind(args: argparse.Namespace) -> str:
     platform = detect_platform(args.url)
     kind = args.kind
     if kind == "auto":
         kind = "images" if platform == "xiaohongshu" and args.images_only else "video"
+    return kind
+
+
+def build_download_command(args: argparse.Namespace, output_dir: Path) -> tuple[list[str], str]:
+    kind = resolve_download_kind(args)
     command = yt_dlp_command() + [
         "--newline", "--windows-filenames", "--trim-filenames", "180",
         "--force-overwrites" if args.overwrite else "--no-overwrites",
@@ -146,6 +166,27 @@ def run_and_tee(command: list[str]) -> tuple[int, list[Path]]:
 def run_download(args: argparse.Namespace) -> tuple[int, list[Path], str]:
     output_dir = args.output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
+    kind = resolve_download_kind(args)
+    if detect_platform(args.url) == "xiaohongshu" and kind == "images" and not args.dry_run:
+        print("XIAOHONGSHU_ASSET_MODE=source-images", flush=True)
+        try:
+            result = download_image_post(
+                args.url,
+                output_dir,
+                cookies_from_browser=args.cookies_from_browser,
+                cookies_file=resolved_cookies_file(args),
+                overwrite=args.overwrite,
+            )
+        except XiaohongshuError as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return 2, [], kind
+        for path in result.images:
+            print(f"IMAGE={path}")
+        print(f"IMAGE_COUNT={len(result.images)}")
+        print(f"METADATA={result.metadata}")
+        print(f"DESCRIPTION={result.description}")
+        return 0, result.images, kind
+
     started = time.time()
     command, kind = build_download_command(args, output_dir)
     print("COMMAND:", safe_command(command, args.cookies_file), flush=True)

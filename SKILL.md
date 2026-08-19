@@ -43,12 +43,19 @@ python scripts/media_claw.py capture <url> --output-dir <project>/outputs `
   --transcript-dir <project>/transcripts --single --transcribe
 ```
 
-Capture a Xiaohongshu image/text post:
+Capture a Xiaohongshu image/text post from its source image assets (without the
+watermark shown by rendered previews):
 
 ```powershell
 python scripts/media_claw.py download <url> --output-dir <project>/outputs `
-  --kind images --metadata --description
+  --kind images
 ```
+
+Canonical `xiaohongshu.com` note URLs and `xhslink.com` share links are accepted.
+The command creates one note directory containing numbered original-format
+images, `description.txt`, and normalized `note.json` metadata. Use
+`--cookies-from-browser edge|chrome|firefox` only when the public page requests
+an authorized login.
 
 ## Essential constraints
 
